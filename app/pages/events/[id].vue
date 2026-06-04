@@ -16,9 +16,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 const route = useRoute()
 const id = computed(() => route.params.id as string)
 
-const { data: event, refresh } = await useFetch<AppEvent>(
+const { data: event } = await useFetch<AppEvent>(
   () => `/api/events/${id.value}`,
 )
+
+// 靜態站沒有即時後端：報名已送往 Google Sheet，頁面名額為建置時的快照，
+// 不需要（也無法）重新向 API 取數。
+const onRegistered = () => {}
 
 if (!event.value) {
   throw createError({ statusCode: 404, statusMessage: '找不到這個場次' })
@@ -164,7 +168,7 @@ watchEffect(() => {
             <RegistrationForm
               v-else
               :event="event"
-              @success="() => refresh()"
+              @success="onRegistered"
             />
           </CardContent>
         </Card>

@@ -24,7 +24,30 @@ export default defineNuxtConfig({
     componentDir: './app/components/ui',
   },
 
+  // 靜態化：從首頁開始爬所有 <NuxtLink>（含每個 /events/[id]），
+  // 建置時呼叫 server API 讀 SQLite，把資料烤進靜態頁面。
+  nitro: {
+    prerender: {
+      crawlLinks: true,
+      routes: ['/'],
+      failOnError: false,
+    },
+  },
+
+  // 報名表單會 POST 到這個 Apps Script Web App 網址（寫進 Google Sheet）。
+  // 由環境變數 NUXT_PUBLIC_REGISTRATION_ENDPOINT 注入，詳見 DEPLOY.md。
+  runtimeConfig: {
+    public: {
+      registrationEndpoint: '',
+    },
+  },
+
+  // GitHub Pages 是純靜態主機：
+  // - Project Pages（username.github.io/allstar-basketball）→ baseURL 要設成 /allstar-basketball/
+  // - User/Org Pages 或自訂域名 → baseURL 保持 /
+  // CI 會用環境變數 NUXT_APP_BASE_URL 帶入，本機 generate 預設為 /
   app: {
+    baseURL: process.env.NUXT_APP_BASE_URL ?? '/',
     head: {
       title: '全明星週末籃球團 | AllStar Hoops',
       htmlAttrs: { lang: 'zh-Hant' },

@@ -25,6 +25,10 @@ import { registrationSchema } from '~~/shared/registration'
 const props = defineProps<{ event: AppEvent }>()
 const emit = defineEmits<{ success: [] }>()
 
+// 靜態站沒有後端，報名改送到 Google Apps Script Web App（寫進 Google Sheet）。
+// 端點由 NUXT_PUBLIC_REGISTRATION_ENDPOINT 環境變數注入，設定方式見 DEPLOY.md。
+const registrationEndpoint = useRuntimeConfig().public.registrationEndpoint
+
 const { handleSubmit, isSubmitting, resetForm } = useForm({
   validationSchema: toTypedSchema(registrationSchema),
   initialValues: {
@@ -38,21 +42,39 @@ const { handleSubmit, isSubmitting, resetForm } = useForm({
 })
 
 const onSubmit = handleSubmit(async (values) => {
-  try {
-    const res = await $fetch('/api/registrations', {
-      method: 'POST',
-      body: { ...values, eventId: props.event.id },
+  if (!registrationEndpoint) {
+    toast.error('報名功能尚未設定', {
+      description: '請聯絡管理員（缺少報名端點設定）。',
     })
+    return
+  }
+
+  try {
+    // 用 text/plain 避免觸發 CORS preflight（Apps Script 不處理 OPTIONS）；
+    // 後端用 e.postData.contents 解析 JSON。
+    const res = await fetch(registrationEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        ...values,
+        eventId: props.event.id,
+        eventTitle: props.event.title,
+      }),
+    })
+    const result = await res.json().catch(() => ({ ok: true }))
+    if (result.ok === false) {
+      throw new Error(result.error || '報名失敗')
+    }
+
     toast.success('報名成功！', {
-      description: `已為你保留 ${values.partySize} 個名額，球場見！剩餘 ${res.spotsLeft} 位。`,
+      description: `已收到你的報名（${values.partySize} 位），我們會在球場見！`,
     })
     resetForm()
     emit('success')
   } catch (err: unknown) {
-    const e = err as { data?: { statusMessage?: string; message?: string } }
+    const e = err as { message?: string }
     toast.error('報名未完成', {
-      description:
-        e.data?.statusMessage || e.data?.message || '請稍後再試一次。',
+      description: e.message || '網路狀況不穩，請稍後再試一次。',
     })
   }
 })

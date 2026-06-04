@@ -1,0 +1,61 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 讓 GitHub Actions 有權限部署到 Pages
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同時間只跑一個部署；新的 push 會取消進行中的舊部署
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 用 seed.ts 當內容的單一來源，每次部署都重建乾淨的 SQLite
+      - name: Build database from seed
+        run: |
+          npm run db:push
+          npm run db:seed
+
+      - name: Generate static site
+        run: npm run generate
+        env:
+          # Project Pages 用 /<repo>/；換成 User/Org Pages 或自訂域名時改成 /
+          NUXT_APP_BASE_URL: ${{ vars.NUXT_APP_BASE_URL }}
+          # 報名表單要送到的 Apps Script Web App 網址（存在 repo secret）
+          NUXT_PUBLIC_REGISTRATION_ENDPOINT: ${{ secrets.REGISTRATION_ENDPOINT }}
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .output/public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
