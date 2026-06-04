@@ -1,7 +1,6 @@
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { db } from '~~/server/db'
 import { events, registrations } from '~~/server/db/schema'
-import { getFilledForEvent } from '~~/server/utils/events'
 import { registrationSchema } from '~~/shared/registration'
 import { z } from 'zod'
 
@@ -23,23 +22,30 @@ export default defineEventHandler(async (event) => {
 
   const input = parsed.data
 
-  // 確認場次存在且開放報名
-  const target = db
-    .select()
-    .from(events)
-    .where(eq(events.id, input.eventId))
-    .get()
+  // 在交易中鎖住該場次列（SELECT … FOR UPDATE），序列化同場次的併發報名，
+  // 再重新計算名額，徹底避免超賣。
+  return await db.transaction(async (tx) => {
+    const targetRows = await tx
+      .select()
+      .from(events)
+      .where(eq(events.id, input.eventId))
+      .for('update')
+    const target = targetRows[0]
 
-  if (!target) {
-    throw createError({ statusCode: 404, statusMessage: '找不到這個場次' })
-  }
-  if (target.status !== 'open') {
-    throw createError({ statusCode: 409, statusMessage: '這個場次已結束報名' })
-  }
+    if (!target) {
+      throw createError({ statusCode: 404, statusMessage: '找不到這個場次' })
+    }
+    if (target.status !== 'open') {
+      throw createError({ statusCode: 409, statusMessage: '這個場次已結束報名' })
+    }
 
-  // 在交易中再次檢查名額，避免併發超賣
-  return db.transaction((tx) => {
-    const filled = getFilledForEvent(input.eventId)
+    const filledRows = await tx
+      .select({
+        filled: sql<number>`coalesce(sum(${registrations.partySize}), 0)`,
+      })
+      .from(registrations)
+      .where(eq(registrations.eventId, input.eventId))
+    const filled = Number(filledRows[0]?.filled ?? 0)
     const spotsLeft = target.capacity - filled
 
     if (input.partySize > spotsLeft) {
@@ -52,7 +58,7 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    const inserted = tx
+    const insertedRows = await tx
       .insert(registrations)
       .values({
         eventId: input.eventId,
@@ -64,11 +70,10 @@ export default defineEventHandler(async (event) => {
         note: input.note ?? '',
       })
       .returning()
-      .get()
 
     return {
       ok: true,
-      registration: inserted,
+      registration: insertedRows[0],
       spotsLeft: spotsLeft - input.partySize,
     }
   })

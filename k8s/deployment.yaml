@@ -1,0 +1,178 @@
+# 全明星週末籃球團 — k8s demo manifest（Postgres 版）
+#
+# 建置兩個 image：
+#   docker build --target runtime  -t allstar-basketball:latest .
+#   docker build --target migrator -t allstar-basketball-migrator:latest .
+#   （kind: kind load docker-image allstar-basketball:latest allstar-basketball-migrator:latest）
+#
+# 套用：
+#   kubectl apply -f k8s/deployment.yaml
+#   kubectl apply -f k8s/deployment.yaml   # 待 Postgres ready 後可重跑，讓 seed Job 成功
+#   kubectl port-forward svc/allstar-basketball 3000:80
+#
+# 與 SQLite 版的差異：DB 改為獨立的 Postgres，app 因此可水平擴充（replicas > 1）。
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: allstar-db
+type: Opaque
+stringData:
+  POSTGRES_DB: allstar
+  POSTGRES_USER: postgres
+  POSTGRES_PASSWORD: postgres
+  # app / migrator 連線字串（service 名稱為 allstar-postgres）
+  DATABASE_URL: postgres://postgres:postgres@allstar-postgres:5432/allstar
+---
+# ── Postgres ────────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: allstar-postgres
+  labels:
+    app: allstar-postgres
+spec:
+  clusterIP: None # headless，給 StatefulSet 用
+  selector:
+    app: allstar-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: allstar-postgres
+spec:
+  serviceName: allstar-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: allstar-postgres
+  template:
+    metadata:
+      labels:
+        app: allstar-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          envFrom:
+            - secretRef:
+                name: allstar-db
+          # 預設 PGDATA 在 mount 根目錄會有 lost+found 問題，指到子目錄
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ['pg_isready', '-U', 'postgres', '-d', 'allstar']
+            initialDelaySeconds: 5
+            periodSeconds: 10
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ['ReadWriteOnce']
+        resources:
+          requests:
+            storage: 2Gi
+---
+# ── 一次性 seed Job（套 schema 由 app 的 initContainer 負責，這裡塞示範資料）──
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: allstar-seed
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: seed
+          image: allstar-basketball-migrator:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: allstar-db
+          command: ['sh', '-c']
+          args:
+            - >
+              node_modules/.bin/drizzle-kit push &&
+              node_modules/.bin/tsx server/db/seed.ts
+---
+# ── App ─────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: allstar-basketball
+  labels:
+    app: allstar-basketball
+spec:
+  # Postgres 是 client/server，app 可多副本
+  replicas: 2
+  selector:
+    matchLabels:
+      app: allstar-basketball
+  template:
+    metadata:
+      labels:
+        app: allstar-basketball
+    spec:
+      # 啟動前先確保 schema 已套用（冪等，可安全重跑）
+      initContainers:
+        - name: migrate
+          image: allstar-basketball-migrator:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: allstar-db
+          command: ['node_modules/.bin/drizzle-kit', 'push']
+      containers:
+        - name: app
+          image: allstar-basketball:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: allstar-db
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: '1'
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: allstar-basketball
+  labels:
+    app: allstar-basketball
+spec:
+  type: ClusterIP
+  selector:
+    app: allstar-basketball
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000

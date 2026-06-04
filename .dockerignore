@@ -1,0 +1,30 @@
+# 依賴與建置產物（在 image 內重新產生）
+node_modules
+.output
+.nuxt
+.nitro
+.cache
+dist
+
+# 本機殘留的 SQLite 檔（已改用 Postgres，不應進 image）
+server/db/sqlite.db
+server/db/sqlite.db-*
+
+# 版控與編輯器
+.git
+.gitignore
+.idea
+.fleet
+.DS_Store
+
+# 環境變數與日誌
+.env
+.env.*
+!.env.example
+*.log
+logs
+
+# 容器與 k8s 相關檔本身不需進 build context
+Dockerfile
+.dockerignore
+k8s

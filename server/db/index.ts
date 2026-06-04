@@ -1,15 +1,15 @@
-import { resolve } from 'node:path'
-import Database from 'better-sqlite3'
-import { drizzle } from 'drizzle-orm/better-sqlite3'
+import { drizzle } from 'drizzle-orm/postgres-js'
+import postgres from 'postgres'
 import * as schema from './schema'
 
-// 以專案根目錄解析，確保 drizzle-kit push / seed / Nitro runtime 都指向同一個檔案
-const dbPath =
-  process.env.DATABASE_PATH ?? resolve(process.cwd(), 'server/db/sqlite.db')
+// 連線字串由 DATABASE_URL 提供（容器 / k8s 由 Secret 注入）；
+// 本機預設指向 docker-compose 起的 Postgres。
+const connectionString =
+  process.env.DATABASE_URL ??
+  'postgres://postgres:postgres@localhost:5432/allstar'
 
-const sqlite = new Database(dbPath)
-sqlite.pragma('journal_mode = WAL')
-sqlite.pragma('foreign_keys = ON')
+// 匯出底層 client，讓一次性腳本（seed）能在結束時關閉連線
+export const client = postgres(connectionString)
 
-export const db = drizzle(sqlite, { schema })
+export const db = drizzle(client, { schema })
 export { schema }

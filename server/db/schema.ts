@@ -1,9 +1,8 @@
-import { sql } from 'drizzle-orm'
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { integer, pgTable, serial, text, timestamp } from 'drizzle-orm/pg-core'
 
 /** 場地 */
-export const venues = sqliteTable('venues', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const venues = pgTable('venues', {
+  id: serial('id').primaryKey(),
   name: text('name').notNull(),
   address: text('address').notNull(),
   district: text('district').notNull(),
@@ -16,8 +15,8 @@ export const venues = sqliteTable('venues', {
 })
 
 /** 場次 */
-export const events = sqliteTable('events', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const events = pgTable('events', {
+  id: serial('id').primaryKey(),
   title: text('title').notNull(),
   /** 日期 YYYY-MM-DD */
   date: text('date').notNull(),
@@ -37,8 +36,8 @@ export const events = sqliteTable('events', {
 })
 
 /** 報名 */
-export const registrations = sqliteTable('registrations', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const registrations = pgTable('registrations', {
+  id: serial('id').primaryKey(),
   eventId: integer('event_id')
     .notNull()
     .references(() => events.id),
@@ -49,29 +48,28 @@ export const registrations = sqliteTable('registrations', {
   partySize: integer('party_size').notNull().default(1),
   level: text('level').notNull().default('一般'),
   note: text('note').notNull().default(''),
-  createdAt: text('created_at')
-    .notNull()
-    .default(sql`(CURRENT_TIMESTAMP)`),
+  /** 以字串模式回傳，維持 API 形狀與既有前端一致 */
+  createdAt: timestamp('created_at', { mode: 'string' }).notNull().defaultNow(),
 })
 
 /** 相片花絮 */
-export const gallery = sqliteTable('gallery', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const gallery = pgTable('gallery', {
+  id: serial('id').primaryKey(),
   url: text('url').notNull(),
   caption: text('caption').notNull().default(''),
   takenAt: text('taken_at').notNull(),
 })
 
 /** 常見問答 */
-export const faqs = sqliteTable('faqs', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
+export const faqs = pgTable('faqs', {
+  id: serial('id').primaryKey(),
   question: text('question').notNull(),
   answer: text('answer').notNull(),
   sortOrder: integer('sort_order').notNull().default(0),
 })
 
 /** 每月出席人次（首頁圖表用） */
-export const monthlyStats = sqliteTable('monthly_stats', {
+export const monthlyStats = pgTable('monthly_stats', {
   /** YYYY-MM */
   month: text('month').primaryKey(),
   attendance: integer('attendance').notNull(),

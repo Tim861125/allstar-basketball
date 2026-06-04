@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { db } from './index'
+import { client, db } from './index'
 import {
   events,
   faqs,
@@ -16,164 +16,156 @@ const img = (seed: string, w = 800, h = 600) =>
 const mapEmbed = (query: string) =>
   `https://www.google.com/maps?q=${encodeURIComponent(query)}&output=embed`
 
-console.log('🧹 清除舊資料…')
-db.delete(registrations).run()
-db.delete(events).run()
-db.delete(venues).run()
-db.delete(gallery).run()
-db.delete(faqs).run()
-db.delete(monthlyStats).run()
-// 重置自增 ID，讓每次 seed 的 ID 都從 1 開始（URL 可預期）
-db.run(
-  sql`DELETE FROM sqlite_sequence WHERE name IN ('venues','events','registrations','gallery','faqs')`,
-)
+async function seed() {
+  console.log('🧹 清除舊資料…')
+  // RESTART IDENTITY 讓自增 ID 從 1 重新開始（URL 可預期）；CASCADE 處理外鍵
+  await db.execute(
+    sql`TRUNCATE TABLE registrations, events, venues, gallery, faqs, monthly_stats RESTART IDENTITY CASCADE`,
+  )
 
-console.log('🏟️  建立場地…')
-const venueRows = db
-  .insert(venues)
-  .values([
-    {
-      name: '中山運動中心 室內籃球場',
-      address: '台北市中山區中山北路二段44巷2號',
-      district: '台北市・中山區',
-      transport: '捷運中山站 2 號出口步行 5 分鐘',
-      mapEmbed: mapEmbed('台北市中山運動中心'),
-      facilities: '冷氣,木地板,淋浴間,飲水機,免費停車',
-      photo: img('venue-zhongshan'),
-    },
-    {
-      name: '青年公園 戶外籃球場',
-      address: '台北市萬華區水源路199號',
-      district: '台北市・萬華區',
-      transport: '公車青年公園站下車步行 3 分鐘',
-      mapEmbed: mapEmbed('台北市青年公園籃球場'),
-      facilities: 'PU 球場,夜間照明,飲水機,廁所',
-      photo: img('venue-qingnian'),
-    },
-    {
-      name: '信義國中 活動中心',
-      address: '台北市信義區松仁路158號',
-      district: '台北市・信義區',
-      transport: '捷運市政府站 3 號出口步行 8 分鐘',
-      mapEmbed: mapEmbed('台北市信義國中'),
-      facilities: '冷氣,木地板,觀眾席,飲水機',
-      photo: img('venue-xinyi'),
-    },
-  ])
-  .returning()
-  .all()
+  console.log('🏟️  建立場地…')
+  const venueRows = await db
+    .insert(venues)
+    .values([
+      {
+        name: '中山運動中心 室內籃球場',
+        address: '台北市中山區中山北路二段44巷2號',
+        district: '台北市・中山區',
+        transport: '捷運中山站 2 號出口步行 5 分鐘',
+        mapEmbed: mapEmbed('台北市中山運動中心'),
+        facilities: '冷氣,木地板,淋浴間,飲水機,免費停車',
+        photo: img('venue-zhongshan'),
+      },
+      {
+        name: '青年公園 戶外籃球場',
+        address: '台北市萬華區水源路199號',
+        district: '台北市・萬華區',
+        transport: '公車青年公園站下車步行 3 分鐘',
+        mapEmbed: mapEmbed('台北市青年公園籃球場'),
+        facilities: 'PU 球場,夜間照明,飲水機,廁所',
+        photo: img('venue-qingnian'),
+      },
+      {
+        name: '信義國中 活動中心',
+        address: '台北市信義區松仁路158號',
+        district: '台北市・信義區',
+        transport: '捷運市政府站 3 號出口步行 8 分鐘',
+        mapEmbed: mapEmbed('台北市信義國中'),
+        facilities: '冷氣,木地板,觀眾席,飲水機',
+        photo: img('venue-xinyi'),
+      },
+    ])
+    .returning()
 
-const [vZhongshan, vQingnian, vXinyi] = venueRows
+  const [vZhongshan, vQingnian, vXinyi] = venueRows
 
-console.log('🗓️  建立場次…')
-const eventRows = db
-  .insert(events)
-  .values([
-    // 即將開始（open）
-    {
-      title: '週六晨間友誼賽',
-      date: '2026-06-06',
-      startTime: '09:00',
-      endTime: '12:00',
-      venueId: vZhongshan.id,
-      capacity: 16,
-      level: '一般',
-      fee: 150,
-      status: 'open',
-      notes: '半場 3v3 輪打，歡迎個人報名，現場分隊。',
-    },
-    {
-      title: '週日新手友善場',
-      date: '2026-06-07',
-      startTime: '14:00',
-      endTime: '17:00',
-      venueId: vQingnian.id,
-      capacity: 20,
-      level: '新手友善',
-      fee: 100,
-      status: 'open',
-      notes: '教練帶基礎運球與上籃，第一次打球也能輕鬆參加。',
-    },
-    {
-      title: '週六進階對抗賽',
-      date: '2026-06-13',
-      startTime: '19:00',
-      endTime: '22:00',
-      venueId: vXinyi.id,
-      capacity: 15,
-      level: '進階',
-      fee: 180,
-      status: 'open',
-      notes: '全場 5v5，適合有系統打球經驗者，請自備深淺兩色球衣。',
-    },
-    {
-      title: '週日歡樂鬥牛日',
-      date: '2026-06-14',
-      startTime: '14:00',
-      endTime: '17:00',
-      venueId: vZhongshan.id,
-      capacity: 18,
-      level: '一般',
-      fee: 150,
-      status: 'open',
-      notes: '半場鬥牛＋投籃挑戰，氣氛輕鬆好交朋友。',
-    },
-    {
-      title: '週六夜間全場賽',
-      date: '2026-06-20',
-      startTime: '19:00',
-      endTime: '22:00',
-      venueId: vQingnian.id,
-      capacity: 20,
-      level: '一般',
-      fee: 120,
-      status: 'open',
-      notes: '戶外夜場，涼爽好打，雨天順延至隔週。',
-    },
-    // 已結束（closed）
-    {
-      title: '五月底月終總動員',
-      date: '2026-05-31',
-      startTime: '14:00',
-      endTime: '17:00',
-      venueId: vXinyi.id,
-      capacity: 18,
-      level: '一般',
-      fee: 150,
-      status: 'closed',
-      notes: '本月最後一場，大合照留念。',
-    },
-    {
-      title: '週六晨間友誼賽',
-      date: '2026-05-24',
-      startTime: '09:00',
-      endTime: '12:00',
-      venueId: vZhongshan.id,
-      capacity: 16,
-      level: '一般',
-      fee: 150,
-      status: 'closed',
-      notes: '',
-    },
-    {
-      title: '週日新手友善場',
-      date: '2026-05-17',
-      startTime: '14:00',
-      endTime: '17:00',
-      venueId: vQingnian.id,
-      capacity: 20,
-      level: '新手友善',
-      fee: 100,
-      status: 'closed',
-      notes: '',
-    },
-  ])
-  .returning()
-  .all()
+  console.log('🗓️  建立場次…')
+  const eventRows = await db
+    .insert(events)
+    .values([
+      // 即將開始（open）
+      {
+        title: '週六晨間友誼賽',
+        date: '2026-06-06',
+        startTime: '09:00',
+        endTime: '12:00',
+        venueId: vZhongshan.id,
+        capacity: 16,
+        level: '一般',
+        fee: 150,
+        status: 'open',
+        notes: '半場 3v3 輪打，歡迎個人報名，現場分隊。',
+      },
+      {
+        title: '週日新手友善場',
+        date: '2026-06-07',
+        startTime: '14:00',
+        endTime: '17:00',
+        venueId: vQingnian.id,
+        capacity: 20,
+        level: '新手友善',
+        fee: 100,
+        status: 'open',
+        notes: '教練帶基礎運球與上籃，第一次打球也能輕鬆參加。',
+      },
+      {
+        title: '週六進階對抗賽',
+        date: '2026-06-13',
+        startTime: '19:00',
+        endTime: '22:00',
+        venueId: vXinyi.id,
+        capacity: 15,
+        level: '進階',
+        fee: 180,
+        status: 'open',
+        notes: '全場 5v5，適合有系統打球經驗者，請自備深淺兩色球衣。',
+      },
+      {
+        title: '週日歡樂鬥牛日',
+        date: '2026-06-14',
+        startTime: '14:00',
+        endTime: '17:00',
+        venueId: vZhongshan.id,
+        capacity: 18,
+        level: '一般',
+        fee: 150,
+        status: 'open',
+        notes: '半場鬥牛＋投籃挑戰，氣氛輕鬆好交朋友。',
+      },
+      {
+        title: '週六夜間全場賽',
+        date: '2026-06-20',
+        startTime: '19:00',
+        endTime: '22:00',
+        venueId: vQingnian.id,
+        capacity: 20,
+        level: '一般',
+        fee: 120,
+        status: 'open',
+        notes: '戶外夜場，涼爽好打，雨天順延至隔週。',
+      },
+      // 已結束（closed）
+      {
+        title: '五月底月終總動員',
+        date: '2026-05-31',
+        startTime: '14:00',
+        endTime: '17:00',
+        venueId: vXinyi.id,
+        capacity: 18,
+        level: '一般',
+        fee: 150,
+        status: 'closed',
+        notes: '本月最後一場，大合照留念。',
+      },
+      {
+        title: '週六晨間友誼賽',
+        date: '2026-05-24',
+        startTime: '09:00',
+        endTime: '12:00',
+        venueId: vZhongshan.id,
+        capacity: 16,
+        level: '一般',
+        fee: 150,
+        status: 'closed',
+        notes: '',
+      },
+      {
+        title: '週日新手友善場',
+        date: '2026-05-17',
+        startTime: '14:00',
+        endTime: '17:00',
+        venueId: vQingnian.id,
+        capacity: 20,
+        level: '新手友善',
+        fee: 100,
+        status: 'closed',
+        notes: '',
+      },
+    ])
+    .returning()
 
-console.log('📝 建立報名範例…')
-db.insert(registrations)
-  .values([
+  console.log('📝 建立報名範例…')
+  await db.insert(registrations).values([
     {
       eventId: eventRows[0].id,
       name: '陳大文',
@@ -220,11 +212,9 @@ db.insert(registrations)
       note: '',
     },
   ])
-  .run()
 
-console.log('📷 建立相片花絮…')
-db.insert(gallery)
-  .values([
+  console.log('📷 建立相片花絮…')
+  await db.insert(gallery).values([
     {
       url: img('hoops-1'),
       caption: '週六晨間友誼賽大合照',
@@ -255,11 +245,9 @@ db.insert(gallery)
     },
     { url: img('hoops-9'), caption: '月終總動員團體照', takenAt: '2026-03-29' },
   ])
-  .run()
 
-console.log('❓ 建立常見問答…')
-db.insert(faqs)
-  .values([
+  console.log('❓ 建立常見問答…')
+  await db.insert(faqs).values([
     {
       question: '我是初學者也可以參加嗎？',
       answer:
@@ -307,11 +295,9 @@ db.insert(faqs)
       sortOrder: 8,
     },
   ])
-  .run()
 
-console.log('📊 建立每月出席統計…')
-db.insert(monthlyStats)
-  .values([
+  console.log('📊 建立每月出席統計…')
+  await db.insert(monthlyStats).values([
     { month: '2025-12', attendance: 168 },
     { month: '2026-01', attendance: 142 },
     { month: '2026-02', attendance: 156 },
@@ -319,6 +305,14 @@ db.insert(monthlyStats)
     { month: '2026-04', attendance: 224 },
     { month: '2026-05', attendance: 251 },
   ])
-  .run()
 
-console.log('✅ Seed 完成！')
+  console.log('✅ Seed 完成！')
+}
+
+seed()
+  .then(() => client.end())
+  .catch(async (err) => {
+    console.error('❌ Seed 失敗：', err)
+    await client.end()
+    process.exit(1)
+  })

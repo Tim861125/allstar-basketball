@@ -1,0 +1,48 @@
+# 本地一鍵啟動：Postgres → 套 schema + seed → 啟動 app
+#   docker compose up --build
+#   開 http://localhost:3000
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: allstar
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d allstar']
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  # 一次性：套用 schema 並塞示範資料，完成後結束
+  migrate:
+    build:
+      context: .
+      target: migrator
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/allstar
+    command: >
+      sh -c "node_modules/.bin/drizzle-kit push &&
+             node_modules/.bin/tsx server/db/seed.ts"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    build:
+      context: .
+      target: runtime
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/allstar
+    ports:
+      - '3000:3000'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
