@@ -1,0 +1,23 @@
+import { asc, desc, eq } from 'drizzle-orm'
+import { db } from '~~/server/db'
+import { events, venues } from '~~/server/db/schema'
+import { decorateEvent, getFilledMap } from '~~/server/utils/events'
+
+export default defineEventHandler((event) => {
+  const { status } = getQuery(event) as { status?: string }
+
+  const isPast = status === 'past'
+  const rows = db
+    .select({ event: events, venue: venues })
+    .from(events)
+    .leftJoin(venues, eq(events.venueId, venues.id))
+    .where(eq(events.status, isPast ? 'closed' : 'open'))
+    .orderBy(isPast ? desc(events.date) : asc(events.date))
+    .all()
+
+  const filledMap = getFilledMap()
+
+  return rows.map((r) =>
+    decorateEvent(r.event, r.venue, filledMap.get(r.event.id) ?? 0),
+  )
+})
