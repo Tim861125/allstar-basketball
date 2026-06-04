@@ -23,6 +23,11 @@ logs
 .env.*
 !.env.example
 
-# SQLite database
+# SQLite database (local libSQL file)
 server/db/sqlite.db
 server/db/sqlite.db-*
+server/db/local.db
+server/db/local.db-*
+
+# Cloudflare / wrangler
+.wrangler

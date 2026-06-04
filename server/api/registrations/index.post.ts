@@ -1,7 +1,6 @@
-import { eq } from 'drizzle-orm'
-import { db } from '~~/server/db'
+import { eq, sql } from 'drizzle-orm'
+import { useDb } from '~~/server/db'
 import { events, registrations } from '~~/server/db/schema'
-import { getFilledForEvent } from '~~/server/utils/events'
 import { registrationSchema } from '~~/shared/registration'
 import { z } from 'zod'
 
@@ -22,9 +21,10 @@ export default defineEventHandler(async (event) => {
   }
 
   const input = parsed.data
+  const db = useDb()
 
   // 確認場次存在且開放報名
-  const target = db
+  const target = await db
     .select()
     .from(events)
     .where(eq(events.id, input.eventId))
@@ -38,8 +38,16 @@ export default defineEventHandler(async (event) => {
   }
 
   // 在交易中再次檢查名額，避免併發超賣
-  return db.transaction((tx) => {
-    const filled = getFilledForEvent(input.eventId)
+  return await db.transaction(async (tx) => {
+    const row = await tx
+      .select({
+        filled: sql<number>`coalesce(sum(${registrations.partySize}), 0)`,
+      })
+      .from(registrations)
+      .where(eq(registrations.eventId, input.eventId))
+      .get()
+
+    const filled = Number(row?.filled ?? 0)
     const spotsLeft = target.capacity - filled
 
     if (input.partySize > spotsLeft) {
@@ -52,7 +60,7 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    const inserted = tx
+    const inserted = await tx
       .insert(registrations)
       .values({
         eventId: input.eventId,

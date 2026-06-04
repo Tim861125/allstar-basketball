@@ -1,0 +1,12 @@
+# Cloudflare Pages 設定
+# 部署輸出目錄為 dist/（Nuxt 的 cloudflare-pages preset 產生）
+name = "allstar-basketball"
+compatibility_date = "2025-07-15"
+# libSQL / Turso client 在 Workers 上需要 Node.js 相容層
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "dist"
+
+# 機密請勿寫在此檔。改用以下方式設定：
+#   wrangler pages secret put NUXT_TURSO_URL
+#   wrangler pages secret put NUXT_TURSO_TOKEN
+# 或在 Cloudflare Dashboard → Pages 專案 → Settings → Environment variables 設定。
